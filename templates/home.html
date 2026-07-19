@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>HW31 — Django + PostgreSQL + MySQL</title>
+  <style>
+    body { font-family: Georgia, serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    .ok { color: #0a7; } .fail { color: #c00; }
+    code { background: #f2f2f2; padding: 0.1rem 0.3rem; }
+  </style>
+</head>
+<body>
+  <h1>Django + дві БД</h1>
+  <p>
+    PostgreSQL:
+    <span class="{{ db_status.postgresql.ok|yesno:'ok,fail' }}">
+      {{ db_status.postgresql.ok|yesno:"OK,FAIL" }}
+    </span>
+    · MySQL:
+    <span class="{{ db_status.mysql.ok|yesno:'ok,fail' }}">
+      {{ db_status.mysql.ok|yesno:"OK,FAIL" }}
+    </span>
+  </p>
+  <p><a href="/health/">/health/</a> — JSON статус підключень</p>
+
+  <h2>Articles (PostgreSQL)</h2>
+  <ul>
+    {% for a in articles %}
+      <li><strong>{{ a.title }}</strong> — {{ a.body|truncatechars:80 }}</li>
+    {% empty %}
+      <li><em>немає записів</em></li>
+    {% endfor %}
+  </ul>
+
+  <h2>Notes (MySQL)</h2>
+  <ul>
+    {% for n in notes %}
+      <li><strong>{{ n.title }}</strong> — {{ n.content|truncatechars:80 }}</li>
+    {% empty %}
+      <li><em>немає записів</em></li>
+    {% endfor %}
+  </ul>
+</body>
+</html>

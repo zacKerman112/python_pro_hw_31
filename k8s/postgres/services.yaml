@@ -1,0 +1,58 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: hw31
+  labels:
+    app: postgres
+spec:
+  clusterIP: None
+  selector:
+    application: spilo
+    cluster-name: hw31-pg
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432
+    - name: patroni
+      port: 8008
+      targetPort: 8008
+---
+# Master — selector spilo-role=master (Patroni перемикає label при failover)
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-master
+  namespace: hw31
+  labels:
+    app: postgres
+    role: master
+spec:
+  type: ClusterIP
+  selector:
+    application: spilo
+    cluster-name: hw31-pg
+    spilo-role: master
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-replica
+  namespace: hw31
+  labels:
+    app: postgres
+    role: replica
+spec:
+  type: ClusterIP
+  selector:
+    application: spilo
+    cluster-name: hw31-pg
+    spilo-role: replica
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432

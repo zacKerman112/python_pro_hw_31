@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-config
+  namespace: hw31
+data:
+  primary.cnf: |
+    [mysqld]
+    server-id=1
+    log-bin=mysql-bin
+    binlog_format=ROW
+    gtid_mode=ON
+    enforce_gtid_consistency=ON
+    bind-address=0.0.0.0
+    character-set-server=utf8mb4
+    collation-server=utf8mb4_unicode_ci
+    skip-name-resolve
+  replica.cnf: |
+    [mysqld]
+    server-id=2
+    log-bin=mysql-bin
+    binlog_format=ROW
+    gtid_mode=ON
+    enforce_gtid_consistency=ON
+    relay-log=relay-bin
+    read_only=1
+    super_read_only=1
+    bind-address=0.0.0.0
+    character-set-server=utf8mb4
+    collation-server=utf8mb4_unicode_ci
+    skip-name-resolve
+  primary-init.sql: |
+    CREATE USER IF NOT EXISTS 'repl'@'%' IDENTIFIED BY 'replpass';
+    GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'repl'@'%';
+    CREATE DATABASE IF NOT EXISTS django_extra;
+    CREATE USER IF NOT EXISTS 'django'@'%' IDENTIFIED BY 'django';
+    GRANT ALL PRIVILEGES ON django_extra.* TO 'django'@'%';
+    CREATE USER IF NOT EXISTS 'exporter'@'%' IDENTIFIED BY 'exporter';
+    GRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO 'exporter'@'%';
+    CREATE USER IF NOT EXISTS 'haproxy'@'%';
+    FLUSH PRIVILEGES;

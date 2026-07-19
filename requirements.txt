@@ -1,0 +1,6 @@
+Django>=4.2,<5.1
+psycopg2-binary>=2.9.9
+mysqlclient>=2.2.4
+gunicorn>=22.0.0
+python-dotenv>=1.0.1
+dj-database-url>=2.1.0

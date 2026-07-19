@@ -1,0 +1,138 @@
+# Автоматичний failover MySQL:
+# Orchestrator стежить за topology; proxy (HAProxy) перемикає Django на живий вузол.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-haproxy
+  namespace: hw31
+data:
+  haproxy.cfg: |
+    global
+      log stdout format raw local0
+      maxconn 2048
+
+    defaults
+      log global
+      mode tcp
+      timeout connect 5s
+      timeout client  50s
+      timeout server  50s
+      retries 3
+
+    # Django завжди підключається до mysql-rw (цей service)
+    # Primary має пріоритет; якщо primary недоступний — traffic йде на replica (після promote)
+    listen mysql-rw
+      bind *:3306
+      mode tcp
+      option tcp-check
+      # primary
+      server mysql-primary mysql-primary.hw31.svc.cluster.local:3306 check inter 3s fall 3 rise 2
+      # backup = використовується лише коли primary down
+      server mysql-replica mysql-replica.hw31.svc.cluster.local:3306 check inter 3s fall 3 rise 2 backup
+
+    listen stats
+      bind *:8404
+      mode http
+      stats enable
+      stats uri /stats
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-proxy
+  namespace: hw31
+  labels:
+    app: mysql-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql-proxy
+  template:
+    metadata:
+      labels:
+        app: mysql-proxy
+    spec:
+      containers:
+        - name: haproxy
+          image: haproxy:2.9-alpine
+          ports:
+            - containerPort: 3306
+              name: mysql
+            - containerPort: 8404
+              name: stats
+          volumeMounts:
+            - name: config
+              mountPath: /usr/local/etc/haproxy/haproxy.cfg
+              subPath: haproxy.cfg
+          readinessProbe:
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+        # Failover agent: якщо primary мертвий — знімає read_only з replica (promote)
+        - name: failover-agent
+          image: mysql:8.0
+          command:
+            - bash
+            - -ec
+            - |
+              ROOT_PASS="$MYSQL_ROOT_PASSWORD"
+              PROMOTED=0
+              while true; do
+                if mysqladmin ping -h mysql-primary -uroot -p"$ROOT_PASS" --silent; then
+                  if [ "$PROMOTED" = "1" ]; then
+                    echo "primary recovered — leave replica as-is (manual rejoin recommended)"
+                  else
+                    echo "primary healthy"
+                  fi
+                else
+                  echo "PRIMARY DOWN — promoting replica if needed"
+                  if mysqladmin ping -h mysql-replica -uroot -p"$ROOT_PASS" --silent; then
+                    mysql -h mysql-replica -uroot -p"$ROOT_PASS" -e "
+                      STOP REPLICA;
+                      SET GLOBAL super_read_only=0;
+                      SET GLOBAL read_only=0;
+                    " || true
+                    PROMOTED=1
+                    echo "replica promoted to writable"
+                  fi
+                fi
+                sleep 5
+              done
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: MYSQL_ROOT_PASSWORD
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+      volumes:
+        - name: config
+          configMap:
+            name: mysql-haproxy
+---
+# Єдина точка входу для Django (HAProxy з failover)
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: hw31
+  labels:
+    app: mysql
+spec:
+  type: ClusterIP
+  selector:
+    app: mysql-proxy
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306

@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: django-config
+  namespace: hw31
+data:
+  DJANGO_DEBUG: "0"
+  DJANGO_ALLOWED_HOSTS: "*"
+  POSTGRES_DB: "django_main"
+  POSTGRES_USER: "django"
+  # Patroni master service (автоматичний failover)
+  POSTGRES_HOST: "postgres-master"
+  POSTGRES_PORT: "5432"
+  MYSQL_DATABASE: "django_extra"
+  MYSQL_USER: "django"
+  # HAProxy VIP — автоматичний failover primary → replica
+  MYSQL_HOST: "mysql"
+  MYSQL_PORT: "3306"
+  SEED_DEMO_DATA: "1"

@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hw31
+resources:
+  - namespace.yaml
+  - storage/pv-pvc.yaml
+  - django/secret.yaml
+  - django/configmap.yaml
+  - django/deployment.yaml
+  - postgres/rbac.yaml
+  - postgres/patroni-statefulset.yaml
+  - postgres/services.yaml
+  - mysql/configmap.yaml
+  - mysql/primary.yaml
+  - mysql/replica.yaml
+  - mysql/failover.yaml
+  - monitoring/exporters.yaml
+  - monitoring/prometheus.yaml
+  - monitoring/alertmanager.yaml
+  - monitoring/grafana.yaml

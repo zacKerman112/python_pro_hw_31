@@ -1,0 +1,31 @@
+# PersistentVolumeClaim для MySQL.
+# PostgreSQL використовує volumeClaimTemplates у StatefulSet (Patroni).
+# storageClassName порожній → береться default SC кластера (Docker Desktop / kind / minikube).
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-primary-pvc
+  namespace: hw31
+  labels:
+    app: mysql
+    role: primary
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-replica-pvc
+  namespace: hw31
+  labels:
+    app: mysql
+    role: replica
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi

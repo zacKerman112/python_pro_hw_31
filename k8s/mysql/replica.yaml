@@ -1,0 +1,151 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql-replica
+  namespace: hw31
+  labels:
+    app: mysql
+    role: replica
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mysql
+      role: replica
+  template:
+    metadata:
+      labels:
+        app: mysql
+        role: replica
+    spec:
+      initContainers:
+        - name: wait-primary
+          image: mysql:8.0
+          command:
+            - bash
+            - -c
+            - |
+              until mysqladmin ping -h mysql-primary -uroot -p"$MYSQL_ROOT_PASSWORD" --silent; do
+                echo "waiting for mysql-primary..."; sleep 5;
+              done
+              sleep 10
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: MYSQL_ROOT_PASSWORD
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+              name: mysql
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MYSQL_DATABASE
+              value: django_extra
+            - name: MYSQL_USER
+              value: django
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: MYSQL_PASSWORD
+          args:
+            - --default-authentication-plugin=mysql_native_password
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+            - name: config
+              mountPath: /etc/mysql/conf.d/replica.cnf
+              subPath: replica.cnf
+          readinessProbe:
+            exec:
+              command:
+                - bash
+                - -c
+                - mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" --silent
+            initialDelaySeconds: 40
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+        - name: replication-manager
+          image: mysql:8.0
+          command:
+            - bash
+            - -ec
+            - |
+              ROOT_PASS="$MYSQL_ROOT_PASSWORD"
+              until mysqladmin ping -h 127.0.0.1 -uroot -p"$ROOT_PASS" --silent; do sleep 3; done
+              until mysqladmin ping -h mysql-primary -uroot -p"$ROOT_PASS" --silent; do sleep 3; done
+
+              STATUS=$(mysql -h127.0.0.1 -uroot -p"$ROOT_PASS" -Nse "SHOW REPLICA STATUS\G" 2>/dev/null || true)
+              if ! echo "$STATUS" | grep -q "Replica_IO_Running: Yes"; then
+                echo "Configuring replication from mysql-primary..."
+                mysql -h127.0.0.1 -uroot -p"$ROOT_PASS" -e "
+                  STOP REPLICA;
+                  CHANGE REPLICATION SOURCE TO
+                    SOURCE_HOST='mysql-primary',
+                    SOURCE_USER='repl',
+                    SOURCE_PASSWORD='replpass',
+                    SOURCE_AUTO_POSITION=1;
+                  START REPLICA;
+                "
+              fi
+
+              while true; do
+                IO=$(mysql -h127.0.0.1 -uroot -p"$ROOT_PASS" -Nse "SHOW REPLICA STATUS\G" | awk '/Replica_IO_Running:/{print $2}')
+                SQL=$(mysql -h127.0.0.1 -uroot -p"$ROOT_PASS" -Nse "SHOW REPLICA STATUS\G" | awk '/Replica_SQL_Running:/{print $2}')
+                echo "replication io=$IO sql=$SQL"
+                if [ "$IO" != "Yes" ] || [ "$SQL" != "Yes" ]; then
+                  echo "replication broken — restarting replica threads"
+                  mysql -h127.0.0.1 -uroot -p"$ROOT_PASS" -e "START REPLICA;" || true
+                fi
+                sleep 15
+              done
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: MYSQL_ROOT_PASSWORD
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mysql-replica-pvc
+        - name: config
+          configMap:
+            name: mysql-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-replica
+  namespace: hw31
+  labels:
+    app: mysql
+    role: replica
+spec:
+  type: ClusterIP
+  selector:
+    app: mysql
+    role: replica
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306

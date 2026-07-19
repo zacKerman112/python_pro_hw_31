@@ -1,0 +1,129 @@
+# PostgreSQL HA: Spilo (Patroni) — master/replica + автоматичний failover через K8s DCS
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: hw31
+  labels:
+    app: postgres
+spec:
+  serviceName: postgres
+  replicas: 2
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+        application: spilo
+        cluster-name: hw31-pg
+      annotations:
+        prometheus.io/scrape: "false"
+    spec:
+      serviceAccountName: postgres-patroni
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: patroni
+          image: ghcr.io/zalando/spilo-16:3.3-p1
+          ports:
+            - containerPort: 5432
+              name: postgresql
+            - containerPort: 8008
+              name: patroni
+          env:
+            - name: SCOPE
+              value: hw31-pg
+            - name: KUBERNETES_SCOPE_LABEL
+              value: cluster-name
+            - name: KUBERNETES_ROLE_LABEL
+              value: spilo-role
+            - name: KUBERNETES_LABELS
+              value: '{application: spilo, cluster-name: hw31-pg}'
+            - name: DCS_ENABLE_KUBERNETES_API
+              value: "true"
+            - name: KUBERNETES_USE_CONFIGMAPS
+              value: "true"
+            - name: PGROOT
+              value: /home/postgres/pgdata/pgroot
+            - name: PGDATA
+              value: /home/postgres/pgdata/pgroot/data
+            - name: POSTGRES_USER
+              value: django
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              value: django_main
+            - name: PATRONI_SUPERUSER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: POSTGRES_PASSWORD
+            - name: PATRONI_REPLICATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: django-secret
+                  key: REPLICATION_PASSWORD
+            - name: PATRONI_admin_PASSWORD
+              value: admin
+            - name: SPILO_CONFIGURATION
+              value: |
+                bootstrap:
+                  dcs:
+                    ttl: 30
+                    loop_wait: 10
+                    retry_timeout: 10
+                    maximum_lag_on_failover: 1048576
+                    postgresql:
+                      use_pg_rewind: true
+                      parameters:
+                        max_connections: 100
+                        wal_level: replica
+                        hot_standby: "on"
+                        max_wal_senders: 10
+                        max_replication_slots: 10
+                  users:
+                    django:
+                      password: django
+                      options:
+                        - createrole
+                        - createdb
+                postgresql:
+                  parameters:
+                    shared_buffers: 128MB
+          volumeMounts:
+            - name: pgdata
+              mountPath: /home/postgres/pgdata
+          readinessProbe:
+            httpGet:
+              path: /readiness
+              port: 8008
+              scheme: HTTP
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /liveness
+              port: 8008
+              scheme: HTTP
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
